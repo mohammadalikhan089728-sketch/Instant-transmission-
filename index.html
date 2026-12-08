@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Shunkan.io — Instant Transmission Cam</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Orbitron & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@600;700;900&display=swap" rel="stylesheet">
+
+  <!-- MediaPipe Selfie Segmentation, Hands, and Face Detection via jsDelivr -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/face_detection.js" crossorigin="anonymous"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #050811;
+      color: #f8fafc;
+      overflow-x: hidden;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .font-scouter {
+      font-family: 'Orbitron', sans-serif;
+    }
+    /* Scouter grid & subtle scanline overlay */
+    .scouter-grid {
+      background-image: 
+        linear-gradient(to right, rgba(34, 211, 238, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(34, 211, 238, 0.05) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+    .hud-glass {
+      background: rgba(10, 16, 30, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+    .glow-cyan {
+      box-shadow: 0 0 20px rgba(34, 211, 238, 0.35);
+    }
+    .glow-amber {
+      box-shadow: 0 0 24px rgba(251, 191, 36, 0.45);
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      70% { transform: scale(1.12); opacity: 0; }
+      100% { transform: scale(1.12); opacity: 0; }
+    }
+    .animate-pulse-ring::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border-radius: inherit;
+      border: 2px solid #22d3ee;
+      animation: pulseRing 1.8s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between scouter-grid">
+
+  <!-- Top HUD Header -->
+  <header class="w-full max-w-5xl mx-auto px-4 pt-3 pb-2 flex items-center justify-between gap-2 z-20">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/50 flex items-center justify-center glow-cyan">
+        <svg class="w-5 h-5 text-cyan-300" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+        </svg>
+      </div>
+      <div>
+        <h1 class="font-scouter text-base sm:text-lg font-extrabold tracking-wider text-cyan-300 leading-none">
+          SHUNKAN<span class="text-amber-400">.IO</span>
+        </h1>
+        <p class="text-[11px] text-slate-400 tracking-wide mt-0.5">INSTANT TRANSMISSION ENGINE</p>
+      </div>
+    </div>
+
+    <!-- Status Pill & Audio Toggle -->
+    <div class="flex items-center gap-2">
+      <div id="statusBadge" class="hud-glass px-3 py-1.5 rounded-full flex items-center gap-2 text-xs font-medium text-cyan-200">
+        <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="statusText">Initializing AI...</span>
+      </div>
+
+      <button id="muteBtn" title="Toggle Sound FX" class="hud-glass p-2.5 rounded-xl text-cyan-300 hover:bg-cyan-500/20 transition active:scale-95">
+        <!-- Sound On Icon -->
+        <svg id="soundOnIcon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
+        </svg>
+        <!-- Sound Off Icon -->
+        <svg id="soundOffIcon" class="w-5 h-5 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Viewport Area -->
+  <main class="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-4 py-1 flex flex-col items-center justify-center relative">
+    
+    <!-- Camera Stage Container -->
+    <div id="stageContainer" class="relative w-full aspect-[4/3] sm:aspect-video max-h-[68vh] rounded-2xl overflow-hidden border border-cyan-500/30 bg-slate-950 shadow-2xl">
+      
+      <!-- Hidden raw video source -->
+      <video id="webcamVideo" class="hidden" playsinline muted autoplay></video>
+
+      <!-- Main Output Canvas -->
+      <canvas id="outputCanvas" class="w-full h-full object-cover block"></canvas>
+
+      <!-- Scouter Corner Reticles -->
+      <div class="pointer-events-none absolute inset-3 border border-cyan-400/15 rounded-xl">
+        <div class="absolute top-0 left-0 w-5 h-5 border-t-2 border-l-2 border-cyan-400/70 rounded-tl-md"></div>
+        <div class="absolute top-0 right-0 w-5 h-5 border-t-2 border-r-2 border-cyan-400/70 rounded-tr-md"></div>
+        <div class="absolute bottom-0 left-0 w-5 h-5 border-b-2 border-l-2 border-cyan-400/70 rounded-bl-md"></div>
+        <div class="absolute bottom-0 right-0 w-5 h-5 border-b-2 border-r-2 border-cyan-400/70 rounded-br-md"></div>
+      </div>
+
+      <!-- Top-Left Ki Lock / Gesture Indicator -->
+      <div id="gestureHud" class="pointer-events-none absolute top-4 left-4 hud-glass px-3 py-1.5 rounded-xl flex items-center gap-2 text-xs">
+        <span class="text-slate-400">KI LOCK:</span>
+        <span id="kiLockStatus" class="font-scouter font-bold text-slate-300">STANDBY</span>
+      </div>
+
+      <!-- Top-Right Clean BG Thumbnail Preview -->
+      <div id="bgPreviewWrapper" class="hidden absolute top-4 right-4 hud-glass p-1.5 rounded-xl flex flex-col items-center gap-1">
+        <canvas id="bgThumbCanvas" class="w-20 h-12 sm:w-24 sm:h-14 rounded-lg object-cover border border-emerald-400/40"></canvas>
+        <span class="text-[10px] font-semibold text-emerald-300 tracking-wider">BG LOCKED</span>
+      </div>
+
+      <!-- Countdown Overlay (for stepping out of frame) -->
+      <div id="countdownOverlay" class="hidden absolute inset-0 bg-slate-950/65 backdrop-blur-sm flex flex-col items-center justify-center z-30 px-4 text-center">
+        <p class="font-scouter text-cyan-300 text-sm sm:text-base tracking-widest uppercase mb-2">Step Out of Frame!</p>
+        <div id="countdownNumber" class="font-scouter text-6xl sm:text-7xl font-black text-amber-400 drop-shadow-[0_0_25px_rgba(251,191,36,0.8)]">3</div>
+        <p class="text-xs text-slate-300 mt-3 max-w-xs">Capturing empty background plate so your room stays visible when you vanish.</p>
+      </div>
+
+      <!-- Start / Permission Overlay -->
+      <div id="startOverlay" class="absolute inset-0 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center z-40 p-6 text-center">
+        <div class="w-16 h-16 rounded-2xl bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center mb-4 glow-cyan">
+          <svg class="w-8 h-8 text-cyan-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+          </svg>
+        </div>
+        <h2 class="font-scouter text-xl sm:text-2xl font-bold text-white mb-2">Activate Scouter Camera</h2>
+        <p class="text-sm text-slate-300 max-w-md mb-6 leading-relaxed">
+          1. Allow camera access.<br/>
+          2. Capture a clean background (step aside for 3s).<br/>
+          3. Touch <span class="text-cyan-300 font-semibold">two fingers to your forehead</span> like Goku—or press Teleport—to glitch &amp; vanish!
+        </p>
+        <button id="startCamBtn" class="relative animate-pulse-ring px-6 py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-scouter font-bold text-sm sm:text-base tracking-wider shadow-lg transition active:scale-95">
+          ENABLE CAMERA &amp; AUDIO
+        </button>
+        <p id="errorMsg" class="hidden mt-4 text-xs text-rose-400 bg-rose-950/60 border border-rose-500/40 px-4 py-2 rounded-lg max-w-md"></p>
+      </div>
+
+      <!-- Toast Message Banner -->
+      <div id="toastBanner" class="pointer-events-none opacity-0 transition-opacity duration-300 absolute bottom-4 left-1/2 -translate-x-1/2 hud-glass px-4 py-2 rounded-full text-xs sm:text-sm font-medium text-cyan-200 whitespace-nowrap z-30 border-cyan-400/50">
+        Background Locked!
+      </div>
+    </div>
+
+    <!-- Step-by-Step Guide Strip -->
+    <div class="w-full mt-3 grid grid-cols-3 gap-2 text-center">
+      <div id="step1Card" class="hud-glass rounded-xl p-2 border-amber-400/50 transition">
+        <div class="text-[10px] font-scouter text-amber-400 font-bold">STEP 1</div>
+        <div class="text-xs text-slate-200 font-medium truncate">Lock Empty BG</div>
+      </div>
+      <div id="step2Card" class="hud-glass rounded-xl p-2 opacity-60 transition">
+        <div class="text-[10px] font-scouter text-cyan-400 font-bold">STEP 2</div>
+        <div class="text-xs text-slate-200 font-medium truncate">2 Fingers on Brow</div>
+      </div>
+      <div id="step3Card" class="hud-glass rounded-xl p-2 opacity-60 transition">
+        <div class="text-[10px] font-scouter text-emerald-400 font-bold">STEP 3</div>
+        <div class="text-xs text-slate-200 font-medium truncate">Glitch &amp; Vanish</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Bottom Control Dock -->
+  <footer class="w-full max-w-5xl mx-auto px-4 pb-4 pt-2 z-20">
+    <div class="hud-glass rounded-2xl p-3 flex flex-wrap items-center justify-center gap-2.5 sm:gap-4">
+      
+      <!-- Capture Clean Background Button -->
+      <button id="captureBgBtn" disabled class="flex-1 sm:flex-initial min-w-[155px] px-4 py-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 disabled:opacity-40 border border-cyan-400/40 text-cyan-200 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition active:scale-95">
+        <svg class="w-4 h-4 text-cyan-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span id="captureBgLabel">Capture Clean BG (3s)</span>
+      </button>
+
+      <!-- Instant Transmission Trigger Button -->
+      <button id="teleportBtn" disabled class="flex-1 sm:flex-initial min-w-[180px] px-5 py-3 rounded-xl bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 hover:from-amber-300 hover:to-orange-400 disabled:opacity-40 text-slate-950 font-scouter font-extrabold text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 glow-amber transition active:scale-95">
+        <span>⚡ INSTANT TRANSMISSION</span>
+      </button>
+
+      <!-- Reappear Button -->
+      <button id="reappearBtn" disabled class="hidden flex-1 sm:flex-initial min-w-[160px] px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 text-slate-950 font-scouter font-extrabold text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 glow-cyan transition active:scale-95">
+        <span>✨ REAPPEAR</span>
+      </button>
+
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * ============================================================================
+     * SHUNKAN.IO — GOKU INSTANT TRANSMISSION ENGINE
+     * Single-file implementation with MediaPipe Segmentation, Hands, Face Detection,
+     * Canvas Glitch Compositing, and Web Audio API Synthesized DBZ SFX.
+     * ============================================================================
+     */
+
+    // --- DOM Elements ---
+    const videoEl = document.getElementById('webcamVideo');
+    const outputCanvas = document.getElementById('outputCanvas');
+    const ctx = outputCanvas.getContext('2d', { willReadFrequently: true });
+
+    const bgThumbCanvas = document.getElementById('bgThumbCanvas');
+    const bgThumbCtx = bgThumbCanvas.getContext('2d');
+    const bgPreviewWrapper = document.getElementById('bgPreviewWrapper');
+
+    const startOverlay = document.getElementById('startOverlay');
+    const startCamBtn = document.getElementById('startCamBtn');
+    const errorMsg = document.getElementById('errorMsg');
+
+    const countdownOverlay = document.getElementById('countdownOverlay');
+    const countdownNumber = document.getElementById('countdownNumber');
+
+    const captureBgBtn = document.getElementById('captureBgBtn');
+    const captureBgLabel = document.getElementById('captureBgLabel');
+    const teleportBtn = document.getElementById('teleportBtn');
+    const reappearBtn = document.getElementById('reappearBtn');
+    const muteBtn = document.getElementById('muteBtn');
+    const soundOnIcon = document.getElementById('soundOnIcon');
+    const soundOffIcon = document.getElementById('soundOffIcon');
+
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const kiLockStatus = document.getElementById('kiLockStatus');
+    const toastBanner = document.getElementById('toastBanner');
+
+    const step1Card = document.getElementById('step1Card');
+    const step2Card = document.getElementById('step2Card');
+    const step3Card = document.getElementById('step3Card');
+
+    // --- Offscreen Canvases for Masking & Compositing ---
+    const bgCanvas = document.createElement('canvas');       // Clean background plate
+    const bgCtx = bgCanvas.getContext('2d');
+
+    const personCanvas = document.createElement('canvas');   // Isolated user silhouette
+    const personCtx = personCanvas.getContext('2d');
+
+    const maskCanvas = document.createElement('canvas');     // Smoothed segmentation mask
+    const maskCtx = maskCanvas.getContext('2d');
+
+    const rawFrameCanvas = document.createElement('canvas'); // Mirrored current video frame
+    const rawFrameCtx = rawFrameCanvas.getContext('2d');
+
+    // --- Application State ---
+    const state = {
+      cameraReady: false,
+      modelsReady: false,
+      hasCleanBg: false,
+      isCountingDown: false,
+      mode: 'VISIBLE', // 'VISIBLE' | 'VANISHING' | 'VANISHED' | 'REAPPEARING'
+      animStartTime: 0,
+      animDuration: 460, // ms for authentic snappy DBZ teleport glitch
+      latestMask: null,
+      faceBox: null,     // Normalized { xCenter, yCenter, width, height }
+      handTips: [],      // Array of { indexTip, middleTip } in normalized coords
+      poseHoldFrames: 0,
+      cooldownUntil: 0,
+      particles: [],
+      isMuted: false,
+      lastChargeSoundTime: 0
+    };
+
+    // ============================================================================
+    // 1. WEB AUDIO API — SYNTHESIZED DBZ INSTANT TRANSMISSION SOUND EFFECTS
+    // ============================================================================
+    class ShunkanAudioEngine {
+      constructor() {
+        this.ctx = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      // Iconic sharp DBZ Instant Transmission high-frequency chirp + teleport pop
+      playTeleport(isReappear = false) {
+        if (state.isMuted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+
+        // 1. High-pitched rapid frequency sweep ("BZZT-ZING!")
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc1.type = 'sawtooth';
+        osc2.type = 'sine';
+
+        if (!isReappear) {
+          // Vanish sweep: rapid upward zipper into ultra-high pop
+          osc1.frequency.setValueAtTime(620, now);
+          osc1.frequency.exponentialRampToValueAtTime(3400, now + 0.14);
+          osc1.frequency.exponentialRampToValueAtTime(1400, now + 0.24);
+          osc1.frequency.exponentialRampToValueAtTime(4800, now + 0.38);
+
+          osc2.frequency.setValueAtTime(1240, now);
+          osc2.frequency.exponentialRampToValueAtTime(5200, now + 0.36);
+        } else {
+          // Reappear sweep: reverse drop into solid snap
+          osc1.frequency.setValueAtTime(4400, now);
+          osc1.frequency.exponentialRampToValueAtTime(1500, now + 0.16);
+          osc1.frequency.exponentialRampToValueAtTime(2900, now + 0.28);
+          osc1.frequency.exponentialRampToValueAtTime(520, now + 0.42);
+
+          osc2.frequency.setValueAtTime(4800, now);
+          osc2.frequency.exponentialRampToValueAtTime(880, now + 0.40);
+        }
+
+        // Amplitude modulation (tremolo) for electric glitch texture
+        const lfo = this.ctx.createOscillator();
+        const lfoGain = this.ctx.createGain();
+        lfo.frequency.setValueAtTime(55, now);
+        lfoGain.gain.setValueAtTime(0.35, now);
+        lfo.connect(lfoGain);
+        lfoGain.connect(gain.gain);
+
+        gain.gain.setValueAtTime(0.01, now);
+        gain.gain.linearRampToValueAtTime(0.28, now + 0.04);
+        gain.gain.setValueAtTime(0.26, now + 0.30);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+
+        osc1.connect(gain);
+        osc2.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        osc1.start(now);
+        osc2.start(now);
+        lfo.start(now);
+
+        osc1.stop(now + 0.45);
+        osc2.stop(now + 0.45);
+        lfo.stop(now + 0.45);
+
+        // 2. Crisp white-noise static burst ("POP!")
+        const bufferSize = this.ctx.sampleRate * 0.22;
+        const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.45));
+        }
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = noiseBuffer;
+
+        const bandpass = this.ctx.createBiquadFilter();
+        bandpass.type = 'bandpass';
+        bandpass.frequency.setValueAtTime(2600, now);
+        bandpass.Q.setValueAtTime(2.5, now);
+
+        const noiseGain = this.ctx.createGain();
+        noiseGain.gain.setValueAtTime(0.32, now + (isReappear ? 0.02 : 0.18));
+        noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+
+        noise.connect(bandpass);
+        bandpass.connect(noiseGain);
+        noiseGain.connect(this.ctx.destination);
+        noise.start(now + (isReappear ? 0.02 : 0.16));
+      }
+
+      // Subtle Ki-sensing pulse when fingers approach forehead
+      playKiSense() {
+        if (state.isMuted) return;
+        const nowMs = performance.now();
+        if (nowMs - state.lastChargeSoundTime < 220) return;
+        state.lastChargeSoundTime = nowMs;
+
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(980, now);
+        osc.frequency.exponentialRampToValueAtTime(1480, now + 0.09);
+
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.11);
+      }
+
+      // Countdown beep
+      playBeep(high = false) {
+        if (state.isMuted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(high ? 1046.5 : 587.33, now);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.15);
+      }
+    }
+
+    const sfx = new ShunkanAudioEngine();
+
+    // ============================================================================
+    // 2. UI HELPERS & NOTIFICATIONS
+    // ============================================================================
+    let toastTimeout = null;
+    function showToast(msg) {
+      toastBanner.textContent = msg;
+      toastBanner.classList.remove('opacity-0');
+      toastBanner.classList.add('opacity-100');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toastBanner.classList.remove('opacity-100');
+        toastBanner.classList.add('opacity-0');
+      }, 2400);
+    }
+
+    function updateStatus(text, color = 'cyan') {
+      statusText.textContent = text;
+      statusDot.className = 'w-2 h-2 rounded-full animate-pulse ';
+      if (color === 'emerald') statusDot.className += 'bg-emerald-400';
+      else if (color === 'amber') statusDot.className += 'bg-amber-400';
+      else if (color === 'rose') statusDot.className += 'bg-rose-500';
+      else statusDot.className += 'bg-cyan-400';
+    }
+
+    function updateStepHighlights() {
+      if (!state.hasCleanBg) {
+        step1Card.classList.remove('opacity-60');
+        step1Card.classList.add('border-amber-400/70');
+        step2Card.classList.add('opacity-60');
+        step3Card.classList.add('opacity-60');
+      } else if (state.mode === 'VISIBLE') {
+        step1Card.classList.add('opacity-60');
+        step1Card.classList.remove('border-amber-400/70');
+        step2Card.classList.remove('opacity-60');
+        step2Card.classList.add('border-cyan-400/70');
+        step3Card.classList.add('opacity-60');
+      } else {
+        step1Card.classList.add('opacity-60');
+        step2Card.classList.add('opacity-60');
+        step3Card.classList.remove('opacity-60');
+        step3Card.classList.add('border-emerald-400/70');
+      }
+    }
+
+    // ============================================================================
+    // 3. MEDIAPIPE AI INITIALIZATION (Segmentation + Hands + Face Detection)
+    // ============================================================================
+    let selfieSegmentation = null;
+    let handsDetector = null;
+    let faceDetector = null;
+
+    async function initMediaPipeModels() {
+      try {
+        // 1. Selfie Segmentation (Isolates user from room background)
+        selfieSegmentation = new SelfieSegmentation({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`
+        });
+        selfieSegmentation.setOptions({
+          modelSelection: 1, // Landscape/fast model
+          selfieMode: false  // We handle mirroring cleanly on rawFrameCanvas
+        });
+        selfieSegmentation.onResults((results) => {
+          state.latestMask = results.segmentationMask;
+        });
+
+        // 2. Face Detection (Finds forehead location)
+        faceDetector = new FaceDetection({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/${file}`
+        });
+        faceDetector.setOptions({
+          model: 'short',
+          minDetectionConfidence: 0.55
+        });
+        faceDetector.onResults((results) => {
+          if (results.detections && results.detections.length > 0) {
+            state.faceBox = results.detections[0].boundingBox;
+          } else {
+            state.faceBox = null;
+          }
+        });
+
+        // 3. Hands Detection (Finds Index + Middle finger tips for Goku pose)
+        handsDetector = new Hands({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+        handsDetector.setOptions({
+          maxNumHands: 2,
+          modelComplexity: 0, // Fastest inference for smooth FPS
+          minDetectionConfidence: 0.55,
+          minTrackingConfidence: 0.5
+        });
+        handsDetector.onResults((results) => {
+          const tips = [];
+          if (results.multiHandLandmarks) {
+            for (const landmarks of results.multiHandLandmarks) {
+              // Landmark 8 = Index Finger Tip, Landmark 12 = Middle Finger Tip
+              tips.push({
+                indexTip: landmarks[8],
+                middleTip: landmarks[12]
+              });
+            }
+          }
+          state.handTips = tips;
+        });
+
+        state.modelsReady = true;
+      } catch (err) {
+        console.error('MediaPipe init error:', err);
+        throw new Error('Failed to load AI vision models. Please check internet connection.');
+      }
+    }
+
+    // ============================================================================
+    // 4. CAMERA SETUP & FRAME SIZING
+    // ============================================================================
+    function syncCanvasDimensions(width, height) {
+      if (outputCanvas.width !== width || outputCanvas.height !== height) {
+        outputCanvas.width = width;
+        outputCanvas.height = height;
+        bgCanvas.width = width;
+        bgCanvas.height = height;
+        personCanvas.width = width;
+        personCanvas.height = height;
+        maskCanvas.width = width;
+        maskCanvas.height = height;
+        rawFrameCanvas.width = width;
+        rawFrameCanvas.height = height;
+        bgThumbCanvas.width = 160;
+        bgThumbCanvas.height = Math.round(160 * (height / width));
+      }
+    }
+
+    async function startCameraAndModels() {
+      startCamBtn.disabled = true;
+      startCamBtn.textContent = 'LOADING SCOUTER AI...';
+      errorMsg.classList.add('hidden');
+
+      try {
+        sfx.init();
+        await initMediaPipeModels();
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: 'user',
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        });
+
+        videoEl.srcObject = stream;
+        await new Promise((resolve) => {
+          videoEl.onloadedmetadata = () => {
+            videoEl.play();
+            resolve();
+          };
+        });
+
+        syncCanvasDimensions(videoEl.videoWidth || 640, videoEl.videoHeight || 480);
+        state.cameraReady = true;
+
+        startOverlay.classList.add('hidden');
+        captureBgBtn.disabled = false;
+        teleportBtn.disabled = false;
+
+        updateStatus('Step 1: Capture Clean BG', 'amber');
+        updateStepHighlights();
+        showToast('Step out of frame & click "Capture Clean BG"!');
+
+        requestAnimationFrame(processLoop);
+      } catch (err) {
+        console.error(err);
+        startCamBtn.disabled = false;
+        startCamBtn.textContent = 'RETRY CAMERA ACCESS';
+        errorMsg.textContent = err.message || 'Camera permission denied. Please allow camera access in browser settings.';
+        errorMsg.classList.remove('hidden');
+        updateStatus('Camera Blocked', 'rose');
+      }
+    }
+
+    // ============================================================================
+    // 5. CLEAN BACKGROUND CAPTURE (WITH 3-SECOND COUNTDOWN)
+    // ============================================================================
+    function triggerBackgroundCapture() {
+      if (!state.cameraReady || state.isCountingDown) return;
+      state.isCountingDown = true;
+      captureBgBtn.disabled = true;
+
+      let count = 3;
+      countdownNumber.textContent = count;
+      countdownOverlay.classList.remove('hidden');
+      sfx.playBeep(false);
+
+      const timer = setInterval(() => {
+        count -= 1;
+        if (count > 0) {
+          countdownNumber.textContent = count;
+          sfx.playBeep(false);
+        } else {
+          clearInterval(timer);
+          sfx.playBeep(true);
+
+          // Capture the current mirrored frame onto bgCanvas
+          bgCtx.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
+          bgCtx.drawImage(rawFrameCanvas, 0, 0, bgCanvas.width, bgCanvas.height);
+
+          // Update mini preview thumbnail
+          bgThumbCtx.drawImage(bgCanvas, 0, 0, bgThumbCanvas.width, bgThumbCanvas.height);
+          bgPreviewWrapper.classList.remove('hidden');
+
+          state.hasCleanBg = true;
+          state.isCountingDown = false;
+          countdownOverlay.classList.add('hidden');
+          captureBgBtn.disabled = false;
+          captureBgLabel.textContent = 'Re-Capture BG (3s)';
+
+          updateStatus('Ready! Touch 2 Fingers to Brow', 'emerald');
+          updateStepHighlights();
+          showToast('Clean Background Locked! Do the Goku pose to vanish!');
+        }
+      }, 950);
+    }
+
+    // ============================================================================
+    // 6. FOREHEAD TWO-FINGER GESTURE DETECTION
+    // ============================================================================
+    function checkInstantTransmissionGesture() {
+      if (!state.faceBox || state.handTips.length === 0) {
+        state.poseHoldFrames = Math.max(0, state.poseHoldFrames - 1);
+        if (state.mode === 'VISIBLE') {
+          kiLockStatus.textContent = 'SCANNING';
+          kiLockStatus.className = 'font-scouter font-bold text-slate-300';
+        }
+        return false;
+      }
+
+      // Forehead target zone in normalized coordinates (0..1)
+      // faceBox has xCenter, yCenter, width, height
+      const browX = state.faceBox.xCenter;
+      const browY = state.faceBox.yCenter - state.faceBox.height * 0.28;
+      const hitRadiusX = state.faceBox.width * 0.55;
+      const hitRadiusY = state.faceBox.height * 0.42;
+
+      let poseDetected = false;
+
+      for (const hand of state.handTips) {
+        // Check if index and middle fingers are held close together (two-finger salute)
+        const fingerSpread = Math.hypot(
+          hand.indexTip.x - hand.middleTip.x,
+          hand.indexTip.y - hand.middleTip.y
+        );
+
+        const midFingerX = (hand.indexTip.x + hand.middleTip.x) * 0.5;
+        const midFingerY = (hand.indexTip.y + hand.middleTip.y) * 0.5;
+
+        const dx = Math.abs(midFingerX - browX);
+        const dy = Math.abs(midFingerY - browY);
+
+        if (fingerSpread < 0.085 && dx < hitRadiusX && dy < hitRadiusY) {
+          poseDetected = true;
+          break;
+        }
+      }
+
+      if (poseDetected) {
+        state.poseHoldFrames += 1;
+        kiLockStatus.textContent = `LOCKING (${Math.min(100, state.poseHoldFrames * 15)}%)`;
+        kiLockStatus.className = 'font-scouter font-bold text-amber-400';
+        sfx.playKiSense();
+
+        // Trigger after holding pose briefly (~7 frames / ~220ms) to avoid accidental hand waves
+        if (state.poseHoldFrames >= 7) {
+          state.poseHoldFrames = 0;
+          return true;
+        }
+      } else {
+        state.poseHoldFrames = Math.max(0, state.poseHoldFrames - 1);
+        if (state.mode === 'VISIBLE') {
+          kiLockStatus.textContent = 'TARGET FOUND';
+          kiLockStatus.className = 'font-scouter font-bold text-cyan-300';
+        }
+      }
+
+      return false;
+    }
+
+    // ============================================================================
+    // 7. TELEPORT & REAPPEAR TRIGGERS + PARTICLE SYSTEM
+    // ============================================================================
+    function spawnTeleportParticles(width, height) {
+      state.particles = [];
+      const count = 55;
+      for (let i = 0; i < count; i++) {
+        state.particles.push({
+          x: width * (0.25 + Math.random() * 0.5),
+          y: height * (0.15 + Math.random() * 0.75),
+          vx: (Math.random() - 0.5) * 18,
+          vy: (Math.random() - 0.5) * 8,
+          size: 2 + Math.random() * 4,
+          color: Math.random() > 0.35 ? '#22d3ee' : (Math.random() > 0.5 ? '#ffffff' : '#fbbf24'),
+          alpha: 1
+        });
+      }
+    }
+
+    function triggerInstantTransmission() {
+      const now = performance.now();
+      if (now < state.cooldownUntil) return;
+      if (state.mode !== 'VISIBLE') return;
+
+      if (!state.hasCleanBg) {
+        // Fallback: if user didn't lock a clean BG yet, warn them gently but still perform effect
+        showToast('Tip: Capture Clean BG first for seamless invisibility!');
+      }
+
+      state.mode = 'VANISHING';
+      state.animStartTime = now;
+      state.cooldownUntil = now + 700;
+
+      sfx.playTeleport(false);
+      spawnTeleportParticles(outputCanvas.width, outputCanvas.height);
+
+      kiLockStatus.textContent = 'SHUNKAN IDO!';
+      kiLockStatus.className = 'font-scouter font-bold text-amber-300';
+      updateStatus('Teleported! You Vanished', 'cyan');
+    }
+
+    function triggerReappear() {
+      const now = performance.now();
+      if (now < state.cooldownUntil) return;
+      if (state.mode !== 'VANISHED') return;
+
+      state.mode = 'REAPPEARING';
+      state.animStartTime = now;
+      state.cooldownUntil = now + 700;
+
+      sfx.playTeleport(true);
+      spawnTeleportParticles(outputCanvas.width, outputCanvas.height);
+
+      teleportBtn.classList.remove('hidden');
+      teleportBtn.disabled = false;
+      reappearBtn.classList.add('hidden');
+      reappearBtn.disabled = true;
+
+      updateStatus('Ready! Touch 2 Fingers to Brow', 'emerald');
+      updateStepHighlights();
+    }
+
+    // ============================================================================
+    // 8. GLITCH & BACKGROUND COMPOSITING RENDERER
+    // ============================================================================
+    function buildIsolatedPersonCanvas(w, h) {
+      if (!state.latestMask) return false;
+
+      // Prepare smooth feathered mask
+      maskCtx.clearRect(0, 0, w, h);
+      maskCtx.save();
+      maskCtx.filter = 'blur(3px)';
+      maskCtx.drawImage(state.latestMask, 0, 0, w, h);
+      maskCtx.restore();
+
+      // Cut out only the person from rawFrameCanvas
+      personCtx.clearRect(0, 0, w, h);
+      personCtx.drawImage(rawFrameCanvas, 0, 0, w, h);
+      personCtx.globalCompositeOperation = 'destination-in';
+      personCtx.drawImage(maskCanvas, 0, 0, w, h);
+      personCtx.globalCompositeOperation = 'source-over';
+      return true;
+    }
+
+    function renderGlitchEffect(w, h, progress, isReappear) {
+      // Normalized progress: 0 -> 1 during vanish, 1 -> 0 during reappear
+      const p = isReappear ? (1 - progress) : progress;
+
+      // 1. Base layer: Clean BG if available, otherwise live video
+      if (state.hasCleanBg) {
+        ctx.drawImage(bgCanvas, 0, 0, w, h);
+      } else {
+        ctx.drawImage(rawFrameCanvas, 0, 0, w, h);
+      }
+
+      if (!buildIsolatedPersonCanvas(w, h)) return;
+
+      // 2. Horizontal squeeze & vertical stretch (classic DBZ warp distortion)
+      const squeezeX = Math.max(0.02, 1 - Math.pow(p, 1.5) * 0.96);
+      const stretchY = 1 + Math.sin(p * Math.PI) * 0.16;
+      const centerX = w * 0.5;
+      const centerY = h * 0.5;
+
+      // 3. Slice-by-slice horizontal scanline tearing + RGB chromatic aberration
+      const sliceCount = 28;
+      const sliceH = h / sliceCount;
+
+      ctx.save();
+      for (let i = 0; i < sliceCount; i++) {
+        const sy = i * sliceH;
+        // High-frequency horizontal jitter that intensifies with p
+        const wave = Math.sin(i * 1.7 + p * 35) * (18 + p * 75);
+        const randomSpike = (Math.random() - 0.5) * (25 + p * 110);
+        const jitterX = wave + randomSpike;
+
+        const destW = w * squeezeX;
+        const destX = centerX - destW * 0.5 + jitterX;
+        const destY = centerY + (sy - centerY) * stretchY;
+        const destH = sliceH * stretchY;
+
+        // Cyan & Amber/White RGB split ghosts
+        ctx.globalAlpha = (1 - p * 0.85) * 0.65;
+        ctx.globalCompositeOperation = 'screen';
+        ctx.drawImage(personCanvas, 0, sy, w, sliceH, destX - (10 + p * 28), destY, destW, destH);
+        ctx.drawImage(personCanvas, 0, sy, w, sliceH, destX + (10 + p * 28), destY, destW, destH);
+
+        // Main distorted silhouette slice
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = Math.max(0, 1 - Math.pow(p, 1.8));
+        ctx.drawImage(personCanvas, 0, sy, w, sliceH, destX, destY, destW, destH);
+      }
+      ctx.restore();
+
+      // 4. Electric cyan/white energy flash & horizontal afterimage streak
+      if (p > 0.2 && p < 0.85) {
+        const flashAlpha = Math.sin(((p - 0.2) / 0.65) * Math.PI) * 0.55;
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        const grad = ctx.createLinearGradient(0, centerY - 40, w, centerY + 40);
+        grad.addColorStop(0, 'rgba(34, 211, 238, 0)');
+        grad.addColorStop(0.5, `rgba(186, 230, 253, ${flashAlpha})`);
+        grad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+      }
+
+      // 5. Render dissolving Ki spark particles
+      ctx.save();
+      for (const pt of state.particles) {
+        pt.x += pt.vx;
+        pt.y += pt.vy;
+        pt.alpha = Math.max(0, 1 - progress);
+        ctx.globalAlpha = pt.alpha;
+        ctx.fillStyle = pt.color;
+        ctx.shadowColor = pt.color;
+        ctx.shadowBlur = 10;
+        ctx.fillRect(pt.x, pt.y, pt.size * 2.5, pt.size * 0.8);
+      }
+      ctx.restore();
+    }
+
+    function renderVanishedFrame(w, h) {
+      // Live camera feed runs in the background so lighting/curtains stay alive,
+      // while the user's segmented mask is seamlessly replaced by the saved Clean BG!
+      ctx.drawImage(rawFrameCanvas, 0, 0, w, h);
+
+      if (state.hasCleanBg && state.latestMask) {
+        // Dilate/feather the mask slightly so no hair/shoulder edge leaks through
+        maskCtx.clearRect(0, 0, w, h);
+        maskCtx.save();
+        maskCtx.filter = 'blur(8px)';
+        maskCtx.drawImage(state.latestMask, 0, 0, w, h);
+        // Boost alpha slightly by drawing twice to cover edges cleanly
+        maskCtx.drawImage(state.latestMask, 0, 0, w, h);
+        maskCtx.restore();
+
+        // Cut out the clean background patch matching the user's current position
+        personCtx.clearRect(0, 0, w, h);
+        personCtx.drawImage(bgCanvas, 0, 0, w, h);
+        personCtx.globalCompositeOperation = 'destination-in';
+        personCtx.drawImage(maskCtx.canvas, 0, 0, w, h);
+        personCtx.globalCompositeOperation = 'source-over';
+
+        // Paint the clean background patch over the user -> User is completely invisible!
+        ctx.drawImage(personCtx.canvas, 0, 0, w, h);
+      } else if (!state.hasCleanBg) {
+        // If user triggered without locking clean BG, show subtle void shimmer silhouette
+        if (buildIsolatedPersonCanvas(w, h)) {
+          ctx.save();
+          ctx.globalAlpha = 0.15;
+          ctx.filter = 'blur(12px)';
+          ctx.drawImage(personCanvas, 0, 0, w, h);
+          ctx.restore();
+        }
+      }
+    }
+
+    // ============================================================================
+    // 9. MAIN REAL-TIME PROCESSING & ANIMATION LOOP
+    // ============================================================================
+    let isProcessingAI = false;
+
+    async function processLoop(now) {
+      if (!state.cameraReady) return;
+
+      const w = outputCanvas.width;
+      const h = outputCanvas.height;
+
+      // 1. Draw mirrored live webcam frame onto rawFrameCanvas
+      if (videoEl.readyState >= 2) {
+        rawFrameCtx.save();
+        rawFrameCtx.translate(w, 0);
+        rawFrameCtx.scale(-1, 1);
+        rawFrameCtx.drawImage(videoEl, 0, 0, w, h);
+        rawFrameCtx.restore();
+
+        // Send frame to MediaPipe models (throttled naturally by async completion)
+        if (state.modelsReady && !isProcessingAI) {
+          isProcessingAI = true;
+          Promise.all([
+            selfieSegmentation.send({ image: rawFrameCanvas }),
+            faceDetector.send({ image: rawFrameCanvas }),
+            handsDetector.send({ image: rawFrameCanvas })
+          ])
+            .catch((e) => console.warn('AI frame skip:', e))
+            .finally(() => {
+              isProcessingAI = false;
+            });
+        }
+      }
+
+      // 2. State Machine Rendering
+      if (state.mode === 'VISIBLE') {
+        ctx.drawImage(rawFrameCanvas, 0, 0, w, h);
+
+        // Draw subtle scouter target reticle on forehead when face is detected
+        if (state.faceBox && !state.isCountingDown) {
+          const fx = state.faceBox.xCenter * w;
+          const fy = (state.faceBox.yCenter - state.faceBox.height * 0.28) * h;
+          ctx.save();
+          ctx.strokeStyle = state.poseHoldFrames > 0 ? 'rgba(251, 191, 36, 0.9)' : 'rgba(34, 211, 238, 0.45)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(fx, fy, 14, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Check Goku two-finger forehead gesture
+        if (!state.isCountingDown && checkInstantTransmissionGesture()) {
+          triggerInstantTransmission();
+        }
+      } else if (state.mode === 'VANISHING') {
+        const elapsed = now - state.animStartTime;
+        const progress = Math.min(1, elapsed / state.animDuration);
+        renderGlitchEffect(w, h, progress, false);
+
+        if (progress >= 1) {
+          state.mode = 'VANISHED';
+          kiLockStatus.textContent = 'VANISHED';
+          kiLockStatus.className = 'font-scouter font-bold text-emerald-400';
+
+          teleportBtn.classList.add('hidden');
+          teleportBtn.disabled = true;
+          reappearBtn.classList.remove('hidden');
+          reappearBtn.disabled = false;
+          updateStepHighlights();
+        }
+      } else if (state.mode === 'VANISHED') {
+        renderVanishedFrame(w, h);
+      } else if (state.mode === 'REAPPEARING') {
+        const elapsed = now - state.animStartTime;
+        const progress = Math.min(1, elapsed / state.animDuration);
+        renderGlitchEffect(w, h, progress, true);
+
+        if (progress >= 1) {
+          state.mode = 'VISIBLE';
+          kiLockStatus.textContent = 'READY';
+          kiLockStatus.className = 'font-scouter font-bold text-cyan-300';
+        }
+      }
+
+      requestAnimationFrame(processLoop);
+    }
+
+    // ============================================================================
+    // 10. EVENT LISTENERS
+    // ============================================================================
+    startCamBtn.addEventListener('click', startCameraAndModels);
+    captureBgBtn.addEventListener('click', triggerBackgroundCapture);
+    teleportBtn.addEventListener('click', triggerInstantTransmission);
+    reappearBtn.addEventListener('click', triggerReappear);
+
+    muteBtn.addEventListener('click', () => {
+      state.isMuted = !state.isMuted;
+      if (state.isMuted) {
+        soundOnIcon.classList.add('hidden');
+        soundOffIcon.classList.remove('hidden');
+      } else {
+        soundOffIcon.classList.add('hidden');
+        soundOnIcon.classList.remove('hidden');
+        sfx.playBeep(true);
+      }
+    });
+
+    // Keyboard shortcut: Spacebar to Teleport / Reappear
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && state.cameraReady && !state.isCountingDown) {
+        e.preventDefault();
+        if (state.mode === 'VISIBLE') triggerInstantTransmission();
+        else if (state.mode === 'VANISHED') triggerReappear();
+      }
+    });
+  </script>
+</body>
+</html>
